@@ -1,0 +1,14 @@
+# Rust build artifacts
+/target/
+
+# IDE
+.vscode/
+.idea/
+*.rs.bak
+
+# Installer output (not tracked; built locally)
+/installer/output/
+
+# OS
+.DS_Store
+Thumbs.db

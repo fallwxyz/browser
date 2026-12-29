@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  :root{
+    --bg:#0d0d0f; --bar:#141416; --line:#26262b;
+    --fg:#e8e8ea; --muted:#8b8b93; --hover:#1e1e23; --active:#2a2a31;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%; overflow:hidden; background:transparent; color:var(--fg);
+    font:13px/1.4 "Segoe UI",system-ui,sans-serif; user-select:none; -webkit-user-select:none}
+  button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+
+  /* tab strip */
+  #tabs{display:flex; align-items:flex-end; height:36px; padding:0 6px; gap:2px; background:var(--bar)}
+  .tab{display:flex; align-items:center; gap:8px; max-width:220px; min-width:70px; height:30px;
+    padding:0 10px; border-radius:8px 8px 0 0; color:var(--muted); background:transparent; flex:1 1 0}
+  .tab:hover{background:var(--hover)}
+  .tab.on{background:var(--bg); color:var(--fg)}
+  .tab .title{flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+  .tab .x{width:18px; height:18px; border-radius:5px; display:grid; place-items:center; color:var(--muted)}
+  .tab .x:hover{background:var(--active); color:var(--fg)}
+  #add{width:30px; height:30px; border-radius:8px; flex:0 0 auto; display:grid; place-items:center; color:var(--muted)}
+  #add:hover{background:var(--hover); color:var(--fg)}
+
+  /* toolbar */
+  #bar{display:flex; align-items:center; gap:4px; height:40px; padding:0 8px; background:var(--bar);
+    border-bottom:1px solid var(--line)}
+  .ico{width:30px; height:30px; border-radius:8px; display:grid; place-items:center; color:var(--muted); flex:0 0 auto}
+  .ico:hover{background:var(--hover); color:var(--fg)}
+  .ico:disabled{opacity:.32; cursor:default; background:none}
+  .ico svg{width:16px; height:16px; display:block}
+
+  #urlwrap{flex:1; display:flex; align-items:center; gap:8px; height:30px; margin:0 6px;
+    padding:0 12px; background:var(--bg); border:1px solid var(--line); border-radius:15px;
+    position:relative}
+  #urlwrap:focus-within{border-color:#4a4a55}
+  #url{flex:1; background:none; border:0; outline:0; color:var(--fg); font:inherit}
+  #lock{color:var(--muted); display:flex}
+  #spin{width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--fg);
+    border-radius:50%; display:none; animation:s .7s linear infinite}
+  #spin.go{display:block}
+  @keyframes s{to{transform:rotate(360deg)}}
+
+  /* suggestions dropdown */
+  #suggestions{position:absolute;top:32px;left:0;right:0;background:var(--bg);border:1px solid var(--line);border-top:none;border-radius:0 0 10px 10px;display:none;max-height:240px;overflow-y:auto;z-index:50}
+  #suggestions .sug{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;color:var(--fg)}
+  #suggestions .sug:hover{background:var(--hover)}
+  #suggestions .sug .u{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* menu */
+  #menu{position:absolute; top:80px; right:10px; width:200px; background:#1a1a1e; border:1px solid var(--line);
+    border-radius:10px; padding:6px; display:none; box-shadow:0 10px 30px rgba(0,0,0,.5); z-index:9}
+  #menu.open{display:block}
+  #menu button{display:flex; width:100%; padding:8px 10px; border-radius:7px; text-align:left; color:var(--fg)}
+  #menu button:hover{background:var(--active)}
+</style>
+</head>
+<body>
+  <div id="tabs"></div>
+  <div id="bar">
+    <button class="ico" id="back" title="Kembali">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <button class="ico" id="fwd" title="Maju">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+    </button>
+    <button class="ico" id="reload" title="Muat ulang">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+    </button>
+    <button class="ico" id="home" title="Beranda">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+    </button>
+    <div id="urlwrap">
+      <span id="lock"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
+      <input id="url" spellcheck="false" autocomplete="off" placeholder="Cari atau ketik alamat">
+      <div id="spin"></div>
+      <div id="suggestions"></div>
+    </div>
+    <button class="ico" id="star" title="Tandai">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5L3.6 9.8l6.5-.9z"/></svg>
+    </button>
+    <button class="ico" id="menuBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+  </div>
+  <div id="menu">
+    <button data-cmd="newtab">Tab baru</button>
+    <button data-cmd="bookmarks">Bookmark</button>
+    <button data-cmd="history">Riwayat</button>
+    <button data-cmd="downloads">Unduhan</button>
+    <button data-cmd="devtools">Developer tools</button>
+  </div>
+
+<script>
+const post = o => window.ipc.postMessage(JSON.stringify(o));
+const $ = s => document.querySelector(s);
+const url = $('#url');
+
+const send = (cmd, arg) => post({cmd, arg});
+
+$('#back').onclick   = () => send('back');
+$('#fwd').onclick    = () => send('fwd');
+$('#reload').onclick = () => send('reload');
+$('#home').onclick   = () => send('navigate', 'fumtech://newtab');
+$('#star').onclick   = () => send('bookmark');
+$('#menuBtn').onclick = e => { e.stopPropagation(); setMenu(!$('#menu').classList.contains('open')); };
+document.body.addEventListener('click', () => setMenu(false));
+document.querySelectorAll('#menu button').forEach(b => b.onclick = () => { setMenu(false); send(b.dataset.cmd); });
+
+const setMenu = v => { $('#menu').classList.toggle('open', v); send('menu', v ? '1' : '0'); };
+
+const sugg = $('#suggestions');
+const urlwrap = $('#urlwrap');
+let suggTimer;
+
+function positionSuggestions() {
+  const r = urlwrap.getBoundingClientRect();
+  const b = document.getElementById('bar').getBoundingClientRect();
+  sugg.style.top = (r.bottom - b.top) + 'px';
+  sugg.style.left = (r.left - b.left) + 'px';
+  sugg.style.width = r.width + 'px';
+}
+
+url.addEventListener('input', () => {
+  clearTimeout(suggTimer);
+  const v = url.value.trim();
+  if (!v) { sugg.style.display = 'none'; return; }
+  suggTimer = setTimeout(() => send('suggest', v), 150);
+});
+url.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { send('navigate', url.value.trim()); sugg.style.display = 'none'; url.blur(); }
+  else if (e.key === 'Escape') { sugg.style.display = 'none'; url.blur(); }
+});
+url.addEventListener('focus', () => url.select());
+url.addEventListener('blur', () => { suggTimer = setTimeout(() => { sugg.style.display = 'none'; }, 180); });
+
+function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+document.body.addEventListener('click', () => { setMenu(false); sugg.style.display = 'none'; });
+
+// ---- API called from Rust ----
+window.fumtech = {
+  nav({url:u, canBack, canFwd, loading}) {
+    if (document.activeElement !== url) url.value = u || '';
+    $('#back').disabled = !canBack;
+    $('#fwd').disabled = !canFwd;
+    $('#spin').classList.toggle('go', !!loading);
+    $('#lock').style.opacity = (u && u.startsWith('https')) ? 1 : .35;
+    sugg.style.display = 'none';
+  },
+  tabs(list, active) {
+    const box = $('#tabs');
+    box.innerHTML = '';
+    list.forEach((t, i) => {
+      const el = document.createElement('div');
+      el.className = 'tab' + (i === active ? ' on' : '');
+      el.innerHTML = '<span class="title"></span><span class="x">' +
+        '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>';
+      el.querySelector('.title').textContent = t.title || 'Tab baru';
+      el.onclick = () => send('switch', String(i));
+      el.querySelector('.x').onclick = e => { e.stopPropagation(); send('close', String(i)); };
+      box.appendChild(el);
+    });
+    const add = document.createElement('button');
+    add.id = 'add';
+    add.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    add.onclick = () => send('newtab');
+    box.appendChild(add);
+  },
+  suggestions(list) {
+    sugg.innerHTML = '';
+    if (!list || list.length === 0) { sugg.style.display = 'none'; return; }
+    list.forEach((e) => {
+      const el = document.createElement('div');
+      el.className = 'sug';
+      el.innerHTML = '<div>'+escHtml(e.title||e.url)+'</div><div class="u">'+escHtml(e.url)+'</div>';
+      el.onclick = () => { send('navigate', e.url); sugg.style.display = 'none'; url.focus(); };
+      sugg.appendChild(el);
+    });
+    positionSuggestions();
+    sugg.style.display = 'block';
+  }
+};
+send('ready');
+</script>
+</body>
+</html>
