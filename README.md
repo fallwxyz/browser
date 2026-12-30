@@ -10,7 +10,7 @@ Browser ringan untuk Windows, ditulis dengan **Rust** + **wry/tao**, memakai eng
 - **Hemat memori.** Tab tersembunyi di-*suspend* (`TrySuspend`) dan diturunkan ke `MemoryUsageLevel::Low`, jadi renderer tidak menyimpan halaman/JS aktif.
 - **Native Windows.** Render mulus dengan DPI per-monitor, tampilan mengikuti tema gelap.
 - **Test blocking iklan.** Blokir domain iklan/tracker via `WebResourceRequested` (daftar di `assets/blocklist.txt`).
-- **Fitur dasar lengkap.** Multi-tab, riwayat, bookmark, unduhan, saran dari riwayat saat mengetik di address bar.
+- **Fitur dasar lengkap.** Multi-tab, riwayat, bookmark, unduhan, saran dari riwayat saat mengetik di address bar maupun kolom "Cari di web" di tab baru.
 - **Halaman internal ringan.** `fumtech://newtab`, `fumtech://history`, `fumtech://bookmarks`, `fumtech://downloads`.
 - **Installer otomatis.** Saat instalasi, WebView2 Runtime dipasang otomatis kalau belum ada (cek registry dulu, tidak install ulang).
 
@@ -21,8 +21,8 @@ Browser ringan untuk Windows, ditulis dengan **Rust** + **wry/tao**, memakai eng
 - **Blokir iklan dasar.** Berbasis daftar domain sederhana, bukan filter penuh seperti uBlock Origin.
 - **Belum ada sinkronisasi.** Riwayat/bookmark disimpan lokal saja (JSON di `%APPDATA%`).
 - **Fitur masih minimal.** Belum ada profil, manajer sandi, tab grup, pembaca PDF khusus, dsb.
-- **Mode hemat.** Argumen `--disable-gpu` dan `--single-process` menekan resource, tapi bisa memengaruhi performa halaman berat.
-- **Eksperimental.** Proyek awal (v0.1.0), gunakan untuk pemakaian ringan.
+- **Mode hemat.** Tab tidak aktif di-*suspend* (`TrySuspend`) dan diturunkan ke `MemoryUsageLevel::Low`, sementara tab aktif tetap penuh (tanpa batas heap/GPU/proses) agar halaman berat tidak blank atau crash.
+- **Eksperimental.** Proyek awal (v0.2.0), gunakan untuk pemakaian ringan.
 
 ## Cara install
 

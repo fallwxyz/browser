@@ -24,7 +24,7 @@ use wry::{
 
 use tao::platform::windows::WindowExtWindows;
 use webview2_com::{Microsoft::Web::WebView2::Win32::ICoreWebView2_3, TrySuspendCompletedHandler};
-use windows::core::{Interface, w};
+use windows::core::{w, Interface};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
@@ -36,8 +36,10 @@ use store::{Download, Store};
 const CHROME_H: f64 = 76.0;
 /// Tinggi tambahan chrome saat menu terbuka (dropdown dirender di dalam webview chrome).
 const MENU_H: f64 = 190.0;
-/// Argumen WebView2 untuk menekan RAM idle. Pertahankan default wry `msWebOOUI,...`.
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --in-process-gpu --disable-background-networking --disable-component-update --disable-default-apps --disable-sync --disable-extensions --disable-breakpad --no-first-run --disable-domain-reliability --js-flags=--max-old-space-size=64 --single-process";
+/// Tinggi tambahan chrome saat dropdown saran alamat terbuka.
+const SUGG_H: f64 = 250.0;
+/// Argumen WebView2. Tanpa batas heap/GPU/proses agar halaman berat tidak blank atau crash.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-first-run --disable-background-networking --disable-component-update --disable-default-apps --disable-sync --disable-domain-reliability";
 
 #[derive(Clone)]
 enum UserEvent {
@@ -66,6 +68,7 @@ struct App {
     downloads: Arc<Mutex<Vec<Download>>>,
     proxy: EventLoopProxy<UserEvent>,
     menu_open: bool,
+    suggest_open: bool,
     chrome_hwnd: HWND,
 }
 
@@ -115,6 +118,7 @@ fn main() -> wry::Result<()> {
         downloads,
         proxy: proxy.clone(),
         menu_open: false,
+        suggest_open: false,
         chrome_hwnd,
     };
     app.new_tab("fumtech://newtab");
@@ -123,7 +127,6 @@ fn main() -> wry::Result<()> {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => app.relayout(),
-            Event::WindowEvent { event: WindowEvent::Focused(f), .. } => app.set_conservation(f),
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
                 *control_flow = ControlFlow::Exit
             }
@@ -139,7 +142,9 @@ impl App {
             UserEvent::Chrome(msg) => self.on_chrome(&msg),
             UserEvent::Title(id, t) => {
                 if let Some(tab) = self.tabs.iter_mut().find(|x| x.id == id) {
-                    tab.title = t;
+                    tab.title = t.clone();
+                    let url = tab.url.clone();
+                    self.store.lock().unwrap().update_title(&url, &t);
                     self.push_chrome();
                 }
             }
@@ -199,6 +204,10 @@ impl App {
                 self.menu_open = arg == "1";
                 self.relayout();
             }
+            "sugpanel" => {
+                self.suggest_open = arg == "1";
+                self.relayout();
+            }
             "bookmarks" => load(self.active_wv(), "fumtech://bookmarks"),
             "history" => load(self.active_wv(), "fumtech://history"),
             "downloads" => load(self.active_wv(), "fumtech://downloads"),
@@ -246,15 +255,6 @@ impl App {
         self.active = i;
         let _ = self.tabs[i].wv.focus();
         self.push_chrome();
-    }
-
-    /// Saat jendela tidak fokus, semua webview turun ke mode Low; saat fokus, hanya tab aktif Normal.
-    fn set_conservation(&self, focused: bool) {
-        let low = !focused;
-        set_memory(&self.chrome, low);
-        for (n, tab) in self.tabs.iter().enumerate() {
-            set_memory(&tab.wv, low || n != self.active);
-        }
     }
 
     fn close_tab(&mut self, i: usize) {
@@ -323,6 +323,8 @@ impl App {
     fn extra(&self) -> f64 {
         if self.menu_open {
             MENU_H
+        } else if self.suggest_open {
+            SUGG_H
         } else {
             0.0
         }
@@ -355,8 +357,7 @@ fn set_memory(wv: &WebView, low: bool) {
     let _ = wv.set_memory_usage_level(level);
 }
 
-/// `TrySuspend` membekukan tab tersembunyi supaya renderer tidak menyimpan halaman/JS aktif.
-/// Gagal (mis. audio aktif) diabaikan; `Low` tetap menekan memori.
+/// Bekukan tab tersembunyi agar renderer tidak menyimpan halaman/JS aktif.
 fn suspend_tab(wv: &WebView) {
     let Ok(wv3) = wv.webview().cast::<ICoreWebView2_3>() else { return };
     let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
@@ -399,6 +400,22 @@ fn build_tab(
             let mut path = uri.path().to_string();
             if path.is_empty() || path == "/" {
                 path = uri.host().unwrap_or("").to_string();
+            }
+            if path == "/suggest" || path == "suggest" {
+                let q = uri
+                    .query()
+                    .unwrap_or("")
+                    .split('&')
+                    .find_map(|kv| kv.strip_prefix("q="))
+                    .map(percent_decode)
+                    .unwrap_or_default();
+                let store = st.lock().unwrap();
+                let list = store.history_suggestions(&q, 8);
+                let body = serde_json::to_vec(&list).unwrap_or_else(|_| b"[]".to_vec());
+                return Response::builder()
+                    .header(CONTENT_TYPE, "application/json; charset=utf-8")
+                    .body(body.into())
+                    .unwrap();
             }
             let store = st.lock().unwrap();
             let dl = dl_http.lock().unwrap();
@@ -550,6 +567,30 @@ fn percent_encode(s: &str) -> String {
         }
     }
     out
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            let hex = |c: u8| match c {
+                b'0'..=b'9' => Some(c - b'0'),
+                b'a'..=b'f' => Some(c - b'a' + 10),
+                b'A'..=b'F' => Some(c - b'A' + 10),
+                _ => None,
+            };
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(if b[i] == b'+' { b' ' } else { b[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn unique_path(dir: &PathBuf, name: &str) -> PathBuf {

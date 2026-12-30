@@ -45,9 +45,12 @@
   @keyframes s{to{transform:rotate(360deg)}}
 
   /* suggestions dropdown */
-  #suggestions{position:absolute;top:32px;left:0;right:0;background:var(--bg);border:1px solid var(--line);border-top:none;border-radius:0 0 10px 10px;display:none;max-height:240px;overflow-y:auto;z-index:50}
-  #suggestions .sug{display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;color:var(--fg)}
-  #suggestions .sug:hover{background:var(--hover)}
+  #suggestions{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;display:none;max-height:240px;overflow-y:auto;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.45);scrollbar-width:thin;scrollbar-color:#34343c transparent}
+  #suggestions::-webkit-scrollbar{width:8px}
+  #suggestions::-webkit-scrollbar-thumb{background:#34343c;border-radius:4px}
+  #suggestions .sug{padding:8px 12px;cursor:pointer;color:var(--fg);display:flex;flex-direction:column;gap:2px}
+  #suggestions .sug:hover,#suggestions .sug.on{background:var(--hover)}
+  #suggestions .sug .t{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #suggestions .sug .u{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
   /* menu */
@@ -114,32 +117,63 @@ const setMenu = v => { $('#menu').classList.toggle('open', v); send('menu', v ? 
 
 const sugg = $('#suggestions');
 const urlwrap = $('#urlwrap');
-let suggTimer;
+let suggTimer, suggList = [], suggActive = -1;
+let suggPanel = false;
 
-function positionSuggestions() {
-  const r = urlwrap.getBoundingClientRect();
-  const b = document.getElementById('bar').getBoundingClientRect();
-  sugg.style.top = (r.bottom - b.top) + 'px';
-  sugg.style.left = (r.left - b.left) + 'px';
-  sugg.style.width = r.width + 'px';
+function setPanel(open) {
+  if (suggPanel === open) return;
+  suggPanel = open;
+  send('sugpanel', open ? '1' : '0');
 }
 
-url.addEventListener('input', () => {
+function hideSuggestions() {
+  sugg.style.display = 'none';
+  suggList = [];
+  suggActive = -1;
+  setPanel(false);
+}
+
+function requestSuggestions(v = url.value.trim()) {
   clearTimeout(suggTimer);
-  const v = url.value.trim();
-  if (!v) { sugg.style.display = 'none'; return; }
-  suggTimer = setTimeout(() => send('suggest', v), 150);
+  suggTimer = setTimeout(() => send('suggest', v), v ? 120 : 0);
+}
+
+url.addEventListener('input', () => requestSuggestions());
+url.addEventListener('focus', () => {
+  url.select();
+  requestSuggestions('');
 });
 url.addEventListener('keydown', e => {
-  if (e.key === 'Enter') { send('navigate', url.value.trim()); sugg.style.display = 'none'; url.blur(); }
-  else if (e.key === 'Escape') { sugg.style.display = 'none'; url.blur(); }
+  if (e.key === 'ArrowDown' && suggList.length) {
+    e.preventDefault();
+    suggActive = (suggActive + 1) % suggList.length;
+    paintActive();
+  } else if (e.key === 'ArrowUp' && suggList.length) {
+    e.preventDefault();
+    suggActive = (suggActive - 1 + suggList.length) % suggList.length;
+    paintActive();
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const picked = suggActive >= 0 && suggList[suggActive];
+    send('navigate', picked ? picked.url : url.value.trim());
+    hideSuggestions();
+    url.blur();
+  } else if (e.key === 'Escape') {
+    hideSuggestions();
+    url.blur();
+  }
 });
-url.addEventListener('focus', () => url.select());
-url.addEventListener('blur', () => { suggTimer = setTimeout(() => { sugg.style.display = 'none'; }, 180); });
+url.addEventListener('blur', () => { suggTimer = setTimeout(hideSuggestions, 180); });
+function paintActive() {
+  [...sugg.children].forEach((el, i) => el.classList.toggle('on', i === suggActive));
+}
 
 function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
-document.body.addEventListener('click', () => { setMenu(false); sugg.style.display = 'none'; });
+document.body.addEventListener('click', e => {
+  setMenu(false);
+  if (!urlwrap.contains(e.target)) hideSuggestions();
+});
 
 // ---- API called from Rust ----
 window.fumtech = {
@@ -149,7 +183,7 @@ window.fumtech = {
     $('#fwd').disabled = !canFwd;
     $('#spin').classList.toggle('go', !!loading);
     $('#lock').style.opacity = (u && u.startsWith('https')) ? 1 : .35;
-    sugg.style.display = 'none';
+    hideSuggestions();
   },
   tabs(list, active) {
     const box = $('#tabs');
@@ -172,16 +206,19 @@ window.fumtech = {
   },
   suggestions(list) {
     sugg.innerHTML = '';
-    if (!list || list.length === 0) { sugg.style.display = 'none'; return; }
-    list.forEach((e) => {
+    suggList = list || [];
+    suggActive = -1;
+    if (suggList.length === 0) { hideSuggestions(); return; }
+    suggList.forEach((e) => {
       const el = document.createElement('div');
       el.className = 'sug';
-      el.innerHTML = '<div>'+escHtml(e.title||e.url)+'</div><div class="u">'+escHtml(e.url)+'</div>';
-      el.onclick = () => { send('navigate', e.url); sugg.style.display = 'none'; url.focus(); };
+      el.innerHTML = '<div class="t">'+escHtml(e.title||e.url)+'</div><div class="u">'+escHtml(e.url)+'</div>';
+      el.onmousedown = ev => ev.preventDefault();
+      el.onclick = () => { send('navigate', e.url); hideSuggestions(); url.blur(); };
       sugg.appendChild(el);
     });
-    positionSuggestions();
     sugg.style.display = 'block';
+    setPanel(true);
   }
 };
 send('ready');

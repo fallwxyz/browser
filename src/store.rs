@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -51,17 +52,19 @@ impl Store {
     }
 
     /// Saran riwayat berdasarkan awalan (url atau judul), terbaru dulu.
+    /// Prefix kosong mengembalikan halaman terakhir dikunjungi.
     pub fn history_suggestions(&self, prefix: &str, limit: usize) -> Vec<Entry> {
-        if prefix.is_empty() {
-            return Vec::new();
-        }
-        let p = prefix.to_lowercase();
+        let p = prefix.trim().to_lowercase();
+        let mut seen = HashSet::new();
         self.history
             .iter()
             .rev()
             .filter(|e| {
-                e.url.to_lowercase().contains(&p) || e.title.to_lowercase().contains(&p)
+                p.is_empty()
+                    || e.url.to_lowercase().contains(&p)
+                    || e.title.to_lowercase().contains(&p)
             })
+            .filter(|e| seen.insert(e.url.clone()))
             .take(limit)
             .cloned()
             .collect()
@@ -71,10 +74,14 @@ impl Store {
         if url.is_empty() || url.starts_with("fumtech://") || url.contains("://fumtech.") || url == "about:blank" {
             return;
         }
-        // Navigasi berulang ke URL yang sama cukup perbarui entri terakhir.
-        if let Some(last) = self.history.last_mut().filter(|e| e.url == url) {
-            last.title = title.into();
-            last.ts = now();
+        // Kunjungan ulang memindahkan entri ke paling baru, tanpa duplikat URL.
+        if let Some(i) = self.history.iter().position(|e| e.url == url) {
+            let mut entry = self.history.remove(i);
+            if !title.is_empty() {
+                entry.title = title.into();
+            }
+            entry.ts = now();
+            self.history.push(entry);
             self.save_history();
             return;
         }
@@ -83,6 +90,18 @@ impl Store {
             self.history.drain(0..self.history.len() - HISTORY_CAP);
         }
         self.save_history();
+    }
+
+    pub fn update_title(&mut self, url: &str, title: &str) {
+        if title.is_empty() {
+            return;
+        }
+        if let Some(e) = self.history.iter_mut().rev().find(|e| e.url == url) {
+            if e.title != title {
+                e.title = title.into();
+                self.save_history();
+            }
+        }
     }
 
     /// Toggle bookmark; return true kalau sekarang tersimpan.
@@ -104,4 +123,31 @@ fn read<T: for<'a> Deserialize<'a> + Default>(p: &PathBuf) -> T {
 }
 fn write<T: Serialize>(p: &PathBuf, v: &T) -> std::io::Result<()> {
     std::fs::write(p, serde_json::to_vec(v)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggestions_recent_and_deduped() {
+        let dir = std::env::temp_dir().join(format!("fumtech-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut s = Store { dir: dir.clone(), ..Default::default() };
+        s.add_history("https://a.com", "Alpha");
+        s.add_history("https://b.com", "Beta");
+        s.add_history("https://a.com", "Alpha 2");
+        assert_eq!(s.history.len(), 2);
+        let recent = s.history_suggestions("", 8);
+        assert_eq!(recent[0].url, "https://a.com");
+        assert_eq!(recent[0].title, "Alpha 2");
+        assert_eq!(recent[1].url, "https://b.com");
+        let found = s.history_suggestions("BET", 8);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].url, "https://b.com");
+        s.update_title("https://a.com", "Alpha Baru");
+        assert_eq!(s.history_suggestions("alpha baru", 8)[0].url, "https://a.com");
+        assert!(s.history_suggestions("zzz", 8).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
