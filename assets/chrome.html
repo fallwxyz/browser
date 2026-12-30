@@ -31,6 +31,8 @@
   .ico{width:30px; height:30px; border-radius:8px; display:grid; place-items:center; color:var(--muted); flex:0 0 auto}
   .ico:hover{background:var(--hover); color:var(--fg)}
   .ico:disabled{opacity:.32; cursor:default; background:none}
+  #star.on{color:#f5c451}
+  #star.on svg{fill:currentColor}
   .ico svg{width:16px; height:16px; display:block}
 
   #urlwrap{flex:1; display:flex; align-items:center; gap:8px; height:30px; margin:0 6px;
@@ -177,12 +179,14 @@ document.body.addEventListener('click', e => {
 
 // ---- API called from Rust ----
 window.fumtech = {
-  nav({url:u, canBack, canFwd, loading}) {
+  nav({url:u, canBack, canFwd, loading, bookmarked}) {
     if (document.activeElement !== url) url.value = u || '';
     $('#back').disabled = !canBack;
     $('#fwd').disabled = !canFwd;
     $('#spin').classList.toggle('go', !!loading);
     $('#lock').style.opacity = (u && u.startsWith('https')) ? 1 : .35;
+    $('#star').classList.toggle('on', !!bookmarked);
+    $('#star').title = bookmarked ? 'Hapus tanda' : 'Tandai';
     hideSuggestions();
   },
   tabs(list, active) {

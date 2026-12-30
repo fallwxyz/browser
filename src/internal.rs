@@ -48,7 +48,7 @@ pub fn newtab() -> String {
 <b>FUMTECH</b></div>
 <h1>Mulai menelusuri</h1>
 <form id="searchform" action="https://www.google.com/search" method="get">
-<input id="q" type="text" name="q" placeholder="Cari di web..." autofocus autocomplete="off">
+<input id="q" type="text" name="q" placeholder="Cari di web..." autocomplete="off">
 <div id="sugg"></div>
 </form>
 <div class="links">
@@ -94,7 +94,6 @@ pub fn newtab() -> String {
     else if(e.key==='Escape'){ hide(); }
   });
   q.addEventListener('blur', function(){ setTimeout(hide, 150); });
-  if(document.activeElement===q) load();
 })();
 </script>"##,
     )
@@ -107,8 +106,14 @@ fn entries(rows: &[Entry]) -> String {
     rows.iter()
         .rev()
         .map(|e| {
+            // WebView2 tidak menerima skema `fumtech://` langsung di href.
+            let href = match e.url.strip_prefix("fumtech://") {
+                Some(rest) => format!("http://fumtech.{rest}"),
+                None => e.url.clone(),
+            };
             format!(
-                r#"<a class="row" href="{u}"><div>{t}</div><div class="u">{u}</div></a>"#,
+                r#"<a class="row" href="{h}"><div>{t}</div><div class="u">{u}</div></a>"#,
+                h = esc(&href),
                 u = esc(&e.url),
                 t = esc(if e.title.is_empty() { &e.url } else { &e.title })
             )

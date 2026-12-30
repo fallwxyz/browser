@@ -38,6 +38,8 @@ const CHROME_H: f64 = 76.0;
 const MENU_H: f64 = 190.0;
 /// Tinggi tambahan chrome saat dropdown saran alamat terbuka.
 const SUGG_H: f64 = 250.0;
+/// Jumlah maksimum saran riwayat di kedua kolom pencarian.
+const SUGGEST_LIMIT: usize = 10;
 /// Argumen WebView2. Tanpa batas heap/GPU/proses agar halaman berat tidak blank atau crash.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-first-run --disable-background-networking --disable-component-update --disable-default-apps --disable-sync --disable-domain-reliability";
 
@@ -213,7 +215,7 @@ impl App {
             "downloads" => load(self.active_wv(), "fumtech://downloads"),
             "devtools" => self.active_wv().open_devtools(),
             "suggest" => {
-                let suggestions = self.store.lock().unwrap().history_suggestions(arg, 8);
+                let suggestions = self.store.lock().unwrap().history_suggestions(arg, SUGGEST_LIMIT);
                 let js = format!(
                     "window.fumtech&&fumtech.suggestions({});",
                     serde_json::to_string(&suggestions).unwrap()
@@ -341,7 +343,8 @@ impl App {
             ),
             None => (String::new(), false, false, false),
         };
-        let nav = json!({ "url": url, "canBack": back, "canFwd": fwd, "loading": loading });
+        let bookmarked = self.store.lock().unwrap().is_bookmarked(&url);
+        let nav = json!({ "url": url, "canBack": back, "canFwd": fwd, "loading": loading, "bookmarked": bookmarked });
         let js = format!(
             "window.fumtech&&(fumtech.tabs({tabs},{active}),fumtech.nav({nav}));",
             tabs = serde_json::to_string(&tabs).unwrap(),
@@ -410,7 +413,7 @@ fn build_tab(
                     .map(percent_decode)
                     .unwrap_or_default();
                 let store = st.lock().unwrap();
-                let list = store.history_suggestions(&q, 8);
+                let list = store.history_suggestions(&q, SUGGEST_LIMIT);
                 let body = serde_json::to_vec(&list).unwrap_or_else(|_| b"[]".to_vec());
                 return Response::builder()
                     .header(CONTENT_TYPE, "application/json; charset=utf-8")

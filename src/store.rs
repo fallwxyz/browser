@@ -116,6 +116,10 @@ impl Store {
             true
         }
     }
+
+    pub fn is_bookmarked(&self, url: &str) -> bool {
+        self.bookmarks.iter().any(|b| b.url == url)
+    }
 }
 
 fn read<T: for<'a> Deserialize<'a> + Default>(p: &PathBuf) -> T {
@@ -148,6 +152,11 @@ mod tests {
         s.update_title("https://a.com", "Alpha Baru");
         assert_eq!(s.history_suggestions("alpha baru", 8)[0].url, "https://a.com");
         assert!(s.history_suggestions("zzz", 8).is_empty());
+        assert!(!s.is_bookmarked("https://a.com"));
+        assert!(s.toggle_bookmark("https://a.com", "Alpha"));
+        assert!(s.is_bookmarked("https://a.com"));
+        assert!(!s.toggle_bookmark("https://a.com", "Alpha"));
+        assert!(!s.is_bookmarked("https://a.com"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
